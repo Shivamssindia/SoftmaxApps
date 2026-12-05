@@ -5,6 +5,7 @@ import Link from "next/link";
 import {
   Activity,
   ArrowLeft,
+  Bell,
   CheckCircle2,
   CloudUpload,
   Copy,
@@ -19,6 +20,7 @@ import {
   Plus,
   RefreshCw,
   Search,
+  Send,
   ShieldAlert,
   ShieldCheck,
   Smartphone,
@@ -42,13 +44,16 @@ import {
 import { VerificationBadge } from "@/components/VerificationBadge";
 import { resolveDriveImageSrc } from "@/lib/drive-media";
 import { AdminAppEditorModal } from "@/components/admin/AdminAppEditorModal";
+import { AdminFcmPanel } from "@/components/admin/AdminFcmPanel";
 import {
   authorizeGoogleDriveAccess,
   deleteAdminApp,
   fetchAllAdminApps,
   fetchAllStoreUsers,
+  fetchFcmLogs,
   fetchInstallLedger,
   hasCachedDriveToken,
+  type FcmLogEntry,
   type InstallLedgerEntry,
   saveAdminApp,
   setOfficialStoreApp,
@@ -57,7 +62,13 @@ import {
 } from "@/lib/admin-service";
 import type { AppListing, PlatformType, StoreUserProfile } from "@/types/store";
 
-type AdminTab = "overview" | "apps" | "builds" | "installs" | "users";
+type AdminTab =
+  | "overview"
+  | "apps"
+  | "builds"
+  | "installs"
+  | "users"
+  | "notifications";
 
 export function AdminDashboardClient() {
   const {
@@ -78,6 +89,11 @@ export function AdminDashboardClient() {
   const [apps, setApps] = useState<AppListing[]>([]);
   const [installs, setInstalls] = useState<InstallLedgerEntry[]>([]);
   const [usersList, setUsersList] = useState<StoreUserProfile[]>([]);
+  const [fcmLogs, setFcmLogs] = useState<FcmLogEntry[]>([]);
+  const [selectedFcmUserIds, setSelectedFcmUserIds] = useState<string[]>([]);
+  const [fcmTargetMode, setFcmTargetMode] = useState<"selected" | "all">(
+    "selected"
+  );
   const [loadingData, setLoadingData] = useState(false);
   const [bannerMsg, setBannerMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -128,14 +144,16 @@ export function AdminDashboardClient() {
     setLoadingData(true);
     setErrorMsg(null);
     try {
-      const [allApps, ledger, allUsers] = await Promise.all([
+      const [allApps, ledger, allUsers, logs] = await Promise.all([
         fetchAllAdminApps(),
         fetchInstallLedger(),
         fetchAllStoreUsers(),
+        fetchFcmLogs(),
       ]);
       setApps(allApps);
       setInstalls(ledger);
       setUsersList(allUsers);
+      setFcmLogs(logs);
       setDriveConnected(hasCachedDriveToken());
     } catch (err) {
       setErrorMsg(
@@ -153,12 +171,14 @@ export function AdminDashboardClient() {
       fetchAllAdminApps(),
       fetchInstallLedger(),
       fetchAllStoreUsers(),
+      fetchFcmLogs(),
     ])
-      .then(([allApps, ledger, allUsers]) => {
+      .then(([allApps, ledger, allUsers, logs]) => {
         if (!active) return;
         setApps(allApps);
         setInstalls(ledger);
         setUsersList(allUsers);
+        setFcmLogs(logs);
         setDriveConnected(hasCachedDriveToken());
       })
       .catch((err) => {
@@ -593,6 +613,11 @@ export function AdminDashboardClient() {
                 id: "users",
                 label: `Users (${usersList.length})`,
                 icon: Users,
+              },
+              {
+                id: "notifications",
+                label: "Push (FCM)",
+                icon: Bell,
               },
             ] as const
           ).map((item) => {
@@ -1320,15 +1345,46 @@ export function AdminDashboardClient() {
         {/* ================================================================ */}
         {tab === "users" ? (
           <div className="mt-6 space-y-4">
-            <div className="relative max-w-md">
-              <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-              <input
-                type="search"
-                value={userQuery}
-                onChange={(e) => setUserQuery(e.target.value)}
-                placeholder="Search users by name, email, or UID..."
-                className="w-full rounded-2xl border border-white/10 bg-[#0D131F] py-2.5 pl-10 pr-4 text-sm text-white outline-none focus:border-emerald-400/50"
-              />
+            <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+              <div className="relative flex-1 max-w-md">
+                <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                <input
+                  type="search"
+                  value={userQuery}
+                  onChange={(e) => setUserQuery(e.target.value)}
+                  placeholder="Search users by name, email, or UID..."
+                  className="w-full rounded-2xl border border-white/10 bg-[#0D131F] py-2.5 pl-10 pr-4 text-sm text-white outline-none focus:border-emerald-400/50"
+                />
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                {selectedFcmUserIds.length > 0 ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setFcmTargetMode("selected");
+                      setTab("notifications");
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500 px-3.5 py-2 text-xs font-bold text-slate-950 shadow-md shadow-emerald-500/20 hover:bg-emerald-400"
+                  >
+                    <Send className="h-3.5 w-3.5" />
+                    <span>
+                      Send FCM to Selected ({selectedFcmUserIds.length})
+                    </span>
+                  </button>
+                ) : null}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setFcmTargetMode("all");
+                    setTab("notifications");
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3.5 py-2 text-xs font-semibold text-emerald-300 hover:bg-emerald-500/20"
+                >
+                  <Bell className="h-3.5 w-3.5" />
+                  <span>Send FCM to All Users</span>
+                </button>
+              </div>
             </div>
 
             <div className="overflow-hidden rounded-3xl border border-white/10 bg-[#0D131F]">
@@ -1339,17 +1395,64 @@ export function AdminDashboardClient() {
                 <table className="w-full text-left text-xs">
                   <thead className="border-b border-white/10 bg-white/[0.03] text-[11px] uppercase tracking-wider text-slate-400">
                     <tr>
+                      <th className="px-4 py-3.5 w-10">
+                        <input
+                          type="checkbox"
+                          aria-label="Select all filtered users for FCM"
+                          checked={
+                            filteredUsers.length > 0 &&
+                            filteredUsers.every((u) =>
+                              selectedFcmUserIds.includes(u.uid)
+                            )
+                          }
+                          onChange={(e) => {
+                            if (e.target.checked) {
+                              const next = new Set(selectedFcmUserIds);
+                              for (const u of filteredUsers) next.add(u.uid);
+                              setSelectedFcmUserIds(Array.from(next));
+                            } else {
+                              const filteredSet = new Set(
+                                filteredUsers.map((u) => u.uid)
+                              );
+                              setSelectedFcmUserIds(
+                                selectedFcmUserIds.filter(
+                                  (id) => !filteredSet.has(id)
+                                )
+                              );
+                            }
+                          }}
+                          className="h-4 w-4 rounded border-white/20 accent-emerald-500"
+                        />
+                      </th>
                       <th className="px-4 py-3.5">User</th>
                       <th className="px-4 py-3.5">UID</th>
                       <th className="px-4 py-3.5">Saved / Downloads</th>
+                      <th className="px-4 py-3.5">FCM</th>
                       <th className="px-4 py-3.5">Role</th>
                       <th className="px-4 py-3.5">Last Login</th>
-                      <th className="px-4 py-3.5 text-right">Access</th>
+                      <th className="px-4 py-3.5 text-right">Actions</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-white/10">
-                    {filteredUsers.map((u) => (
+                    {filteredUsers.map((u) => {
+                      const isChecked = selectedFcmUserIds.includes(u.uid);
+                      return (
                       <tr key={u.uid} className="hover:bg-white/[0.02]">
+                        <td className="px-4 py-3">
+                          <input
+                            type="checkbox"
+                            aria-label={`Select ${u.email || u.uid} for FCM`}
+                            checked={isChecked}
+                            onChange={() => {
+                              setSelectedFcmUserIds((prev) =>
+                                prev.includes(u.uid)
+                                  ? prev.filter((id) => id !== u.uid)
+                                  : [...prev, u.uid]
+                              );
+                            }}
+                            className="h-4 w-4 rounded border-white/20 accent-emerald-500"
+                          />
+                        </td>
                         <td className="px-4 py-3">
                           <p className="font-semibold text-white">
                             {u.displayName || "Store User"}
@@ -1364,6 +1467,19 @@ export function AdminDashboardClient() {
                         <td className="px-4 py-3 text-slate-300">
                           {u.savedAppIds.length} saved •{" "}
                           {u.recentDownloads.length} DLs
+                        </td>
+                        <td className="px-4 py-3">
+                          <span
+                            className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                              u.hasFcmToken
+                                ? "bg-emerald-500/15 text-emerald-300"
+                                : "bg-white/5 text-slate-500"
+                            }`}
+                          >
+                            {u.hasFcmToken
+                              ? `Ready (${u.fcmTokenCount ?? 1})`
+                              : "No Token"}
+                          </span>
                         </td>
                         <td className="px-4 py-3">
                           <span
@@ -1382,30 +1498,66 @@ export function AdminDashboardClient() {
                             : "—"}
                         </td>
                         <td className="px-4 py-3 text-right">
-                          {u.uid === user.uid ? (
-                            <span className="text-[11px] text-slate-500">
-                              Current Admin
-                            </span>
-                          ) : (
+                          <div className="inline-flex items-center gap-1.5">
                             <button
                               type="button"
-                              onClick={() => void handleToggleUserRole(u)}
-                              className="rounded-lg border border-white/10 bg-white/5 px-2.5 py-1 text-[11px] font-semibold text-slate-200 hover:bg-white/10"
+                              onClick={() => {
+                                setSelectedFcmUserIds([u.uid]);
+                                setFcmTargetMode("selected");
+                                setTab("notifications");
+                              }}
+                              className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 text-[11px] font-semibold text-emerald-300 hover:bg-emerald-500/20"
+                              title="Send FCM notification to this user"
                             >
-                              {u.role === "admin"
-                                ? "Revoke Admin"
-                                : "Make Admin"}
+                              <Send className="h-3 w-3" />
+                              <span>FCM</span>
                             </button>
-                          )}
+                            {u.uid === user.uid ? (
+                              <span className="px-1 text-[11px] text-slate-500">
+                                Current Admin
+                              </span>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => void handleToggleUserRole(u)}
+                                className="rounded-lg border border-white/10 bg-white/5 px-2.5 py-1 text-[11px] font-semibold text-slate-200 hover:bg-white/10"
+                              >
+                                {u.role === "admin"
+                                  ? "Revoke Admin"
+                                  : "Make Admin"}
+                              </button>
+                            )}
+                          </div>
                         </td>
                       </tr>
-                    ))}
+                    );
+                    })}
                   </tbody>
                 </table>
               </div>
               )}
             </div>
           </div>
+        ) : null}
+
+        {/* ================================================================ */}
+        {/* Tab 6: Push Notifications (FCM) */}
+        {/* ================================================================ */}
+        {tab === "notifications" ? (
+          <AdminFcmPanel
+            users={usersList}
+            apps={apps}
+            logs={fcmLogs}
+            selectedUserIds={selectedFcmUserIds}
+            onChangeSelectedUserIds={setSelectedFcmUserIds}
+            targetMode={fcmTargetMode}
+            onChangeTargetMode={setFcmTargetMode}
+            getIdToken={() => user.getIdToken()}
+            onSentSuccess={async () => {
+              const latestLogs = await fetchFcmLogs();
+              setFcmLogs(latestLogs);
+            }}
+          />
         ) : null}
       </main>
 

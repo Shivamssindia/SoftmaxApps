@@ -5,6 +5,7 @@ Copy `.env.example` to `.env.local` and fill in your credentials:
 - `NEXT_PUBLIC_FIREBASE_*`: Web app keys from your project console.
 - `NEXT_PUBLIC_GOOGLE_CLIENT_ID`: Web OAuth 2.0 Client ID (required for Google One Tap). Add your domain (`http://localhost:3000` and `https://apps.softmax.in`) to **Authorized JavaScript origins**.
 - `GOOGLE_DRIVE_API_KEY`: Optional server-side key for direct Drive v3 `alt=media` streaming.
+- `FIREBASE_SERVICE_ACCOUNT_JSON` (or `FIREBASE_CLIENT_EMAIL` + `FIREBASE_PRIVATE_KEY`): Required on the server for sending Admin FCM push notifications (`/api/admin/send-fcm`).
 
 ## 2. Cloud Database Collections (Ready for Flutter Admin & Android Store Apps)
 
@@ -37,6 +38,10 @@ Copy `.env.example` to `.env.local` and fill in your credentials:
 
 ### `users/{uid}`
 - `uid`, `email`, `displayName`, `photoURL`, `savedAppIds`, `recentDownloads`, `role` (`"user" | "admin"`), `lastLoginAt`
+- `fcmToken` (string) and/or `fcmTokens` (string array) — stored by mobile/web clients so admins can send targeted or broadcast FCM push notifications.
+
+### `fcm_logs/{logId}`
+- `adminUid`, `adminEmail`, `mode` (`"selected" | "all"`), `title`, `body`, `appSlug?`, `targetUserCount`, `sentCount`, `failedCount`, `createdAt`
 
 ## 3. Recommended Security Rules
 ```js
@@ -86,6 +91,12 @@ service cloud.firestore {
         ((request.auth.uid == uid &&
             request.resource.data.get('role', 'user') == resource.data.get('role', 'user')) ||
           get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin');
+    }
+
+    match /fcm_logs/{logId} {
+      allow read: if request.auth != null &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin';
+      allow write: if false;
     }
   }
 }

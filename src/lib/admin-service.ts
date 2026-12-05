@@ -283,6 +283,64 @@ export async function fetchInstallLedger(): Promise<InstallLedgerEntry[]> {
   }
 }
 
+export interface FcmLogEntry {
+  id: string;
+  adminUid: string;
+  adminEmail: string;
+  mode: "selected" | "all";
+  title: string;
+  body: string;
+  appSlug?: string;
+  targetUserCount: number;
+  sentCount: number;
+  failedCount: number;
+  createdAt: string;
+}
+
+export interface SendFcmResponse {
+  ok: boolean;
+  error?: string;
+  stats?: {
+    totalTargetUsers: number;
+    usersWithTokens: number;
+    usersWithoutTokens: number;
+    totalTokens: number;
+    sentCount: number;
+    failedCount: number;
+  };
+  sampleErrors?: string[];
+}
+
+function countUserFcmTokens(data: Record<string, unknown>): number {
+  const tokens = new Set<string>();
+  const singleKeys = [
+    "fcmToken",
+    "fcm_token",
+    "deviceToken",
+    "pushToken",
+    "notificationToken",
+  ];
+  const arrayKeys = ["fcmTokens", "fcm_tokens", "deviceTokens", "tokens"];
+
+  for (const key of singleKeys) {
+    const val = data[key];
+    if (typeof val === "string" && val.trim().length > 10) {
+      tokens.add(val.trim());
+    }
+  }
+  for (const key of arrayKeys) {
+    const arr = data[key];
+    if (Array.isArray(arr)) {
+      for (const item of arr) {
+        if (typeof item === "string" && item.trim().length > 10) {
+          tokens.add(item.trim());
+        }
+      }
+    }
+  }
+  return tokens.size;
+}
+
 export async function fetchAllStoreUsers(): Promise<StoreUserProfile[]> {
   const db = getStoreDb();
   if (!db) return [];
@@ -291,7 +349,8 @@ export async function fetchAllStoreUsers(): Promise<StoreUserProfile[]> {
       query(collection(db, "users"), orderBy("lastLoginAt", "desc"), limit(200))
     );
     return snap.docs.map((d) => {
-      const data = d.data();
+      const data = d.data() as Record<string, unknown>;
+      const fcmTokenCount = countUserFcmTokens(data);
       return {
         uid: String(data.uid || d.id),
         email: data.email ? String(data.email) : null,
@@ -305,11 +364,94 @@ export async function fetchAllStoreUsers(): Promise<StoreUserProfile[]> {
           : [],
         role: data.role === "admin" ? "admin" : "user",
         lastLoginAt: String(data.lastLoginAt || ""),
+        hasFcmToken: fcmTokenCount > 0,
+        fcmTokenCount,
       };
     });
   } catch {
     return [];
   }
+}
+
+export async function fetchFcmLogs(): Promise<FcmLogEntry[]> {
+  const db = getStoreDb();
+  if (!db) return [];
+  try {
+    const snap = await getDocs(
+      query(
+        collection(db, "fcm_logs"),
+        orderBy("createdAt", "desc"),
+        limit(50)
+      )
+    );
+    return snap.docs.map((d) => {
+      const data = d.data();
+      return {
+        id: d.id,
+        adminUid: String(data.adminUid || ""),
+        adminEmail: String(data.adminEmail || ""),
+        mode: data.mode === "all" ? "all" : "selected",
+        title: String(data.title || ""),
+        body: String(data.body || ""),
+        appSlug: data.appSlug ? String(data.appSlug) : undefined,
+        targetUserCount: Number(data.targetUserCount ?? 0),
+        sentCount: Number(data.sentCount ?? 0),
+        failedCount: Number(data.failedCount ?? 0),
+        createdAt: String(data.createdAt || ""),
+      };
+    });
+  } catch {
+    return [];
+  }
+}
+
+export async function checkFcmServerStatus(
+  idToken: string
+): Promise<{ configured: boolean; reason?: string }> {
+  try {
+    const res = await fetch("/api/admin/send-fcm", {
+      method: "GET",
+      headers: { Authorization: `Bearer ${idToken}` },
+      cache: "no-store",
+    });
+    const json = (await res.json()) as {
+      configured?: boolean;
+      reason?: string;
+    };
+    return {
+      configured: Boolean(json.configured),
+      reason: json.reason,
+    };
+  } catch {
+    return { configured: false };
+  }
+}
+
+export async function sendAdminFcmNotification(
+  idToken: string,
+  payload: {
+    mode: "selected" | "all";
+    userIds?: string[];
+    title: string;
+    body: string;
+    imageUrl?: string;
+    link?: string;
+    appSlug?: string;
+  }
+): Promise<SendFcmResponse> {
+  const res = await fetch("/api/admin/send-fcm", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${idToken}`,
+    },
+    body: JSON.stringify(payload),
+  });
+  const json = (await res.json().catch(() => ({}))) as SendFcmResponse;
+  if (!res.ok && !json.error) {
+    return { ok: false, error: `Request failed with HTTP ${res.status}` };
+  }
+  return json;
 }
 
 export async function updateStoreUserRole(

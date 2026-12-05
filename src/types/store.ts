@@ -111,4 +111,6 @@ export interface StoreUserProfile {
   }[];
   role: "user" | "admin";
   lastLoginAt: string;
+  hasFcmToken?: boolean;
+  fcmTokenCount?: number;
 }
