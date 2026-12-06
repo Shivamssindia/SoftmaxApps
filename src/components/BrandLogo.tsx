@@ -17,7 +17,7 @@ export function BrandLogo({
   if (imgFailed) {
     return (
       <div
-        className={`relative flex shrink-0 items-center justify-center ${sizeClass} ${roundedClass} bg-gradient-to-br from-emerald-400 via-teal-500 to-sky-500 text-slate-950 shadow-lg shadow-emerald-500/20`}
+        className={`relative flex shrink-0 items-center justify-center ${sizeClass} ${roundedClass} bg-gradient-to-br from-emerald-500 to-teal-600 text-white shadow-sm`}
       >
         <Sparkles className={`${iconSizeClass} stroke-[2.2]`} />
       </div>
@@ -26,7 +26,7 @@ export function BrandLogo({
 
   return (
     <div
-      className={`relative flex shrink-0 items-center justify-center overflow-hidden ${sizeClass} ${roundedClass} border border-white/15 bg-white/[0.06] shadow-lg shadow-emerald-500/10`}
+      className={`relative flex shrink-0 items-center justify-center overflow-hidden ${sizeClass} ${roundedClass} border border-slate-200 bg-white shadow-sm dark:border-white/10 dark:bg-slate-900`}
     >
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img

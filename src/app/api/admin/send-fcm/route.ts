@@ -263,7 +263,7 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({
       configured: false,
       reason:
-        "Set FIREBASE_SERVICE_ACCOUNT_JSON (or FIREBASE_CLIENT_EMAIL + FIREBASE_PRIVATE_KEY) in server environment variables to enable FCM sending.",
+        "Notification delivery is not set up on the server yet. Add your service credentials in the project settings.",
     });
   }
 
@@ -303,7 +303,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json(
       {
         error:
-          "FCM server credentials are not configured. Add FIREBASE_SERVICE_ACCOUNT_JSON (or FIREBASE_CLIENT_EMAIL & FIREBASE_PRIVATE_KEY) in Vercel / .env.local.",
+          "Notification service is not configured yet. Please contact your administrator.",
       },
       { status: 503 }
     );
@@ -379,7 +379,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(
         {
           error:
-            "None of the targeted users have a registered FCM token (`fcmToken` / `fcmTokens`) in Firestore yet.",
+            "None of the selected users have notifications enabled on their device yet.",
           stats: {
             totalTargetUsers: targetDocs.length,
             usersWithTokens,

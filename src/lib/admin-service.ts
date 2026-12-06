@@ -79,23 +79,23 @@ export const ANDROID_ABI_SPECS: AndroidAbiSpec[] = [
   {
     architecture: "arm64-v8a",
     abiLabel: "64",
-    shortTitle: "64-bit APK (64)",
-    osLabel: "Android 64-bit (arm64-v8a)",
-    subtitle: "Modern 64-bit ARM phones & tablets",
+    shortTitle: "Standard Android Phones",
+    osLabel: "Android Phones & Tablets",
+    subtitle: "Recommended for most modern Android phones & tablets",
   },
   {
     architecture: "armeabi-v7a",
     abiLabel: "32",
-    shortTitle: "32-bit APK (32)",
-    osLabel: "Android 32-bit (armeabi-v7a)",
-    subtitle: "32-bit ARM Android devices",
+    shortTitle: "Older Android Phones",
+    osLabel: "Older Android Devices",
+    subtitle: "Compatibility version for older Android phones",
   },
   {
     architecture: "x86_64",
     abiLabel: "64X",
-    shortTitle: "64X APK (64X)",
-    osLabel: "Android 64X (x86_64)",
-    subtitle: "64-bit x86_64 tablets, Chromebooks & emulators",
+    shortTitle: "Tablets & Chromebooks",
+    osLabel: "Android Tablets & Chromebooks",
+    subtitle: "For large-screen tablets and Chromebooks",
   },
 ];
 
@@ -464,29 +464,38 @@ export async function updateStoreUserRole(
 }
 
 // ============================================================================
-// Browser Google Drive Resumable Upload (Matches Flutter Admin App)
+// Persistent Cloud Storage Upload (Silent Refresh + LocalStorage Persistence)
 // ============================================================================
 
-const DRIVE_TOKEN_STORAGE_KEY = "softmax_drive_oauth_token";
-const DRIVE_TOKEN_EXP_STORAGE_KEY = "softmax_drive_oauth_token_exp";
-const DRIVE_TOKEN_TTL_MS = 50 * 60 * 1000; // 50 minutes
+const DRIVE_TOKEN_STORAGE_KEY = "softmax_storage_oauth_token";
+const DRIVE_TOKEN_EXP_STORAGE_KEY = "softmax_storage_oauth_token_exp";
+const DRIVE_TOKEN_UID_STORAGE_KEY = "softmax_storage_oauth_uid";
+const DRIVE_TOKEN_TTL_MS = 52 * 60 * 1000; // 52 minutes
+const DRIVE_FILE_SCOPE = "https://www.googleapis.com/auth/drive.file";
 
 let cachedDriveAccessToken: string | null = null;
 let cachedDriveTokenExp = 0;
 let cachedRootFolderId: string | null = null;
+let inFlightDriveAuth: Promise<string> | null = null;
 const appFolderCache = new Map<string, string>();
+
+function currentSignedInUid(): string {
+  return getStoreAuth()?.currentUser?.uid || "";
+}
 
 function getCachedDriveToken(): string | null {
   const now = Date.now();
-  if (cachedDriveAccessToken && now < cachedDriveTokenExp) {
+  const activeUid = currentSignedInUid();
+  if (cachedDriveAccessToken && now < cachedDriveTokenExp - 30_000) {
     return cachedDriveAccessToken;
   }
   if (typeof window !== "undefined") {
     try {
-      const stored = window.sessionStorage.getItem(DRIVE_TOKEN_STORAGE_KEY);
-      const expRaw = window.sessionStorage.getItem(DRIVE_TOKEN_EXP_STORAGE_KEY);
+      const stored = window.localStorage.getItem(DRIVE_TOKEN_STORAGE_KEY);
+      const expRaw = window.localStorage.getItem(DRIVE_TOKEN_EXP_STORAGE_KEY);
+      const uid = window.localStorage.getItem(DRIVE_TOKEN_UID_STORAGE_KEY) || "";
       const exp = expRaw ? Number(expRaw) : 0;
-      if (stored && exp > now) {
+      if (stored && exp > now + 30_000 && (!activeUid || !uid || uid === activeUid)) {
         cachedDriveAccessToken = stored;
         cachedDriveTokenExp = exp;
         return stored;
@@ -500,16 +509,24 @@ function getCachedDriveToken(): string | null {
   return null;
 }
 
-function setCachedDriveToken(token: string): void {
+function setCachedDriveToken(token: string, expiresInSeconds?: number): void {
+  const ttlMs =
+    expiresInSeconds && expiresInSeconds > 120
+      ? (expiresInSeconds - 60) * 1000
+      : DRIVE_TOKEN_TTL_MS;
   cachedDriveAccessToken = token;
-  cachedDriveTokenExp = Date.now() + DRIVE_TOKEN_TTL_MS;
+  cachedDriveTokenExp = Date.now() + ttlMs;
   if (typeof window !== "undefined") {
     try {
-      window.sessionStorage.setItem(DRIVE_TOKEN_STORAGE_KEY, token);
-      window.sessionStorage.setItem(
+      window.localStorage.setItem(DRIVE_TOKEN_STORAGE_KEY, token);
+      window.localStorage.setItem(
         DRIVE_TOKEN_EXP_STORAGE_KEY,
         String(cachedDriveTokenExp)
       );
+      const uid = currentSignedInUid();
+      if (uid) {
+        window.localStorage.setItem(DRIVE_TOKEN_UID_STORAGE_KEY, uid);
+      }
     } catch {
       // Ignore storage access errors
     }
@@ -521,8 +538,9 @@ export function clearCachedDriveToken(): void {
   cachedDriveTokenExp = 0;
   if (typeof window !== "undefined") {
     try {
-      window.sessionStorage.removeItem(DRIVE_TOKEN_STORAGE_KEY);
-      window.sessionStorage.removeItem(DRIVE_TOKEN_EXP_STORAGE_KEY);
+      window.localStorage.removeItem(DRIVE_TOKEN_STORAGE_KEY);
+      window.localStorage.removeItem(DRIVE_TOKEN_EXP_STORAGE_KEY);
+      window.localStorage.removeItem(DRIVE_TOKEN_UID_STORAGE_KEY);
     } catch {
       // Ignore
     }
@@ -533,56 +551,131 @@ export function hasCachedDriveToken(): boolean {
   return Boolean(getCachedDriveToken());
 }
 
-export async function authorizeGoogleDriveAccess(): Promise<string> {
+async function trySilentGisToken(loginHint?: string | null): Promise<string | null> {
+  if (typeof window === "undefined") return null;
+  const clientId = process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID?.trim();
+  const oauth2 = window.google?.accounts?.oauth2;
+  if (!clientId || !oauth2?.initTokenClient) return null;
+
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (val: string | null) => {
+      if (settled) return;
+      settled = true;
+      resolve(val);
+    };
+    const timer = window.setTimeout(() => finish(null), 5000);
+
+    try {
+      const client = oauth2.initTokenClient({
+        client_id: clientId,
+        scope: DRIVE_FILE_SCOPE,
+        hint: loginHint || undefined,
+        prompt: "",
+        callback: (res) => {
+          window.clearTimeout(timer);
+          if (res.access_token) {
+            setCachedDriveToken(res.access_token, res.expires_in);
+            finish(res.access_token);
+          } else {
+            finish(null);
+          }
+        },
+        error_callback: () => {
+          window.clearTimeout(timer);
+          finish(null);
+        },
+      });
+      client.requestAccessToken({
+        prompt: "",
+        ...(loginHint ? { hint: loginHint } : {}),
+      });
+    } catch {
+      window.clearTimeout(timer);
+      finish(null);
+    }
+  });
+}
+
+export async function authorizeGoogleDriveAccess(options?: {
+  interactiveOnly?: boolean;
+}): Promise<string> {
   const existing = getCachedDriveToken();
   if (existing) return existing;
 
-  const auth = getStoreAuth();
-  if (!auth) {
-    throw new Error("Google authentication is not configured.");
+  if (inFlightDriveAuth) {
+    return inFlightDriveAuth;
   }
 
-  const provider = new GoogleAuthProvider();
-  provider.addScope("https://www.googleapis.com/auth/drive.file");
-  const customParams: Record<string, string> = { prompt: "consent" };
-  if (auth.currentUser?.email) {
-    customParams.login_hint = auth.currentUser.email;
-  }
-  provider.setCustomParameters(customParams);
-
-  let result;
-  try {
-    result = await signInWithPopup(auth, provider);
-  } catch (err) {
-    const code =
-      typeof err === "object" && err !== null && "code" in err
-        ? String((err as { code?: unknown }).code)
-        : "";
-    if (code === "auth/popup-blocked") {
-      throw new Error(
-        "Google Drive authorization popup was blocked by your browser. Click 'Connect Google Drive' or allow pop-ups for this site and try again."
-      );
+  inFlightDriveAuth = (async () => {
+    const auth = getStoreAuth();
+    if (!auth) {
+      throw new Error("Account authentication is not configured yet.");
     }
-    if (
-      code === "auth/popup-closed-by-user" ||
-      code === "auth/cancelled-popup-request"
-    ) {
-      throw new Error(
-        "Google Drive authorization window was closed before completing."
-      );
-    }
-    throw err;
-  }
 
-  const credential = GoogleAuthProvider.credentialFromResult(result);
-  const token = credential?.accessToken;
-  if (!token) {
-    throw new Error(
-      "Could not obtain Google Drive access token. Please allow Drive access in the Google popup."
-    );
-  }
-  setCachedDriveToken(token);
-  return token;
+    const emailHint = auth.currentUser?.email || null;
+
+    if (!options?.interactiveOnly) {
+      const silentToken = await trySilentGisToken(emailHint);
+      if (silentToken) return silentToken;
+    }
+
+    const requestViaPopup = async (forceConsent: boolean) => {
+      const provider = new GoogleAuthProvider();
+      provider.addScope(DRIVE_FILE_SCOPE);
+      const customParams: Record<string, string> = {};
+      if (emailHint) {
+        customParams.login_hint = emailHint;
+      }
+      if (forceConsent) {
+        customParams.prompt = "consent";
+      }
+      if (Object.keys(customParams).length > 0) {
+        provider.setCustomParameters(customParams);
+      }
+
+      const result = await signInWithPopup(auth, provider);
+      const credential = GoogleAuthProvider.credentialFromResult(result);
+      return credential?.accessToken || null;
+    };
+
+    try {
+      let token = await requestViaPopup(false);
+      if (!token) {
+        token = await requestViaPopup(true);
+      }
+      if (!token) {
+        throw new Error(
+          "Could not connect Cloud Storage. Please allow storage permission when prompted."
+        );
+      }
+      setCachedDriveToken(token);
+      return token;
+    } catch (err) {
+      const code =
+        typeof err === "object" && err !== null && "code" in err
+          ? String((err as { code?: unknown }).code)
+          : "";
+      if (code === "auth/popup-blocked") {
+        throw new Error(
+          "Storage permission window was blocked by your browser. Please allow pop-ups and try again."
+        );
+      }
+      if (
+        code === "auth/popup-closed-by-user" ||
+        code === "auth/cancelled-popup-request"
+      ) {
+        throw new Error(
+          "Cloud Storage connection window was closed before completing."
+        );
+      }
+      throw err;
+    }
+  })().finally(() => {
+    inFlightDriveAuth = null;
+  });
+
+  return inFlightDriveAuth;
 }
 
 class DriveUnauthorizedError extends Error {
@@ -731,7 +824,7 @@ function putDriveChunkWithProgress(options: {
     xhr.onerror = () => {
       reject(
         new Error(
-          "Network error while uploading chunk to Google Drive. Check your internet connection and retry."
+          "Network error while uploading file. Check your internet connection and try again."
         )
       );
     };
@@ -764,16 +857,16 @@ export async function uploadFileToGoogleDrive(options: {
       ? "application/vnd.android.package-archive"
       : "application/octet-stream");
 
-  onProgress?.(0.03, "Authorizing Google Drive...");
+  onProgress?.(0.03, "Connecting to Cloud Storage...");
   let token = await authorizeGoogleDriveAccess();
 
   let fileHash = "verified-by-softmax";
   if (doHash) {
-    onProgress?.(0.06, "Computing SHA-256 checksum...");
+    onProgress?.(0.06, "Verifying file integrity...");
     fileHash = await computeFileSha256(file);
   }
 
-  onProgress?.(0.1, "Preparing Drive folder...");
+  onProgress?.(0.1, "Preparing storage folder...");
   let folderId: string | null = null;
   try {
     folderId = await ensureDriveAppFolder(token, appSlug);
@@ -826,12 +919,12 @@ export async function uploadFileToGoogleDrive(options: {
 
   if (!initRes.ok) {
     const errText = await initRes.text();
-    throw new Error(`Drive upload init failed (${initRes.status}): ${errText}`);
+    throw new Error(`Upload could not start (${initRes.status}): ${errText}`);
   }
 
   const uploadUri = initRes.headers.get("location");
   if (!uploadUri) {
-    throw new Error("Google Drive did not return a resumable upload URI.");
+    throw new Error("Cloud Storage did not return an upload link.");
   }
 
   // Google Drive requires intermediate chunks to be multiples of 256 KiB.
@@ -880,16 +973,16 @@ export async function uploadFileToGoogleDrive(options: {
         `Uploading ${formatByteSize(offset)} / ${formatByteSize(totalBytes)}`
       );
     } else {
-      throw new Error(`Drive upload failed (${putRes.status}): ${putRes.body}`);
+      throw new Error(`Upload failed (${putRes.status}): ${putRes.body}`);
     }
   }
 
   const fileId = uploadedMeta?.id;
   if (!fileId) {
-    throw new Error("Upload finished without a Google Drive file ID.");
+    throw new Error("Upload finished without a valid file reference.");
   }
 
-  onProgress?.(0.98, "Making link accessible for store users...");
+  onProgress?.(0.98, "Making file ready for store users...");
   const permRes = await fetch(
     `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(
       fileId
@@ -910,11 +1003,11 @@ export async function uploadFileToGoogleDrive(options: {
   if (!permRes.ok) {
     const permText = await permRes.text();
     throw new Error(
-      `Uploaded to Drive (${fileId}), but sharing failed (${permRes.status}): ${permText}`
+      `File uploaded, but sharing failed (${permRes.status}): ${permText}`
     );
   }
 
-  onProgress?.(1, "Uploaded to Google Drive");
+  onProgress?.(1, "Uploaded to Cloud Storage");
 
   return {
     fileId,

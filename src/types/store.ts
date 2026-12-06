@@ -108,6 +108,7 @@ export interface StoreUserProfile {
     platform: PlatformType;
     version: string;
     downloadedAt: string;
+    action?: string;
   }[];
   role: "user" | "admin";
   lastLoginAt: string;

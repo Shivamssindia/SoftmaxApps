@@ -17,7 +17,7 @@ export function ShimmerTableSkeleton({ rows = 5 }: { rows?: number }) {
       {Array.from({ length: rows }).map((_, i) => (
         <div
           key={i}
-          className="flex items-center justify-between gap-4 rounded-2xl border border-white/10 bg-white/[0.02] p-3.5"
+          className="flex items-center justify-between gap-4 rounded-2xl border border-slate-200 bg-slate-50/70 p-3.5 dark:border-white/10 dark:bg-white/[0.02]"
         >
           <div className="flex min-w-0 flex-1 items-center gap-3">
             <ShimmerBox className="h-10 w-10 shrink-0 rounded-xl" />
@@ -89,7 +89,7 @@ export function AppCardSkeleton() {
   return (
     <div
       aria-hidden="true"
-      className="flex flex-col justify-between rounded-3xl border border-white/10 bg-[#0D131F]/90 p-5"
+      className="flex flex-col justify-between rounded-2xl border border-slate-200 bg-white p-5 shadow-xs dark:border-white/10 dark:bg-[#111827]"
     >
       <div>
         <div className="flex items-start justify-between gap-3">
@@ -114,7 +114,7 @@ export function AppCardSkeleton() {
         </div>
       </div>
 
-      <div className="mt-5 flex items-center justify-between gap-2 border-t border-white/10 pt-3.5">
+      <div className="mt-5 flex items-center justify-between gap-2 border-t border-slate-100 pt-3.5 dark:border-white/10">
         <div className="flex items-center gap-3">
           <ShimmerBox className="h-4 w-12 rounded-lg" />
           <ShimmerBox className="h-4 w-20 rounded-lg" />
@@ -132,14 +132,14 @@ function NavbarSkeleton() {
   return (
     <div
       aria-hidden="true"
-      className="border-b border-white/10 bg-[#070B12]/90 backdrop-blur-xl"
+      className="border-b border-slate-200 bg-white/90 backdrop-blur-xl dark:border-white/10 dark:bg-[#0B0F17]/90"
     >
       <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-4 px-4 sm:px-6 lg:px-8">
         <div className="flex items-center gap-2.5">
           <ShimmerBox className="h-9 w-9 rounded-xl" />
           <ShimmerBox className="h-5 w-32 rounded-lg" />
         </div>
-        <ShimmerBox className="hidden h-9 w-80 rounded-2xl md:block" />
+        <ShimmerBox className="hidden h-9 w-80 rounded-xl md:block" />
         <div className="flex items-center gap-2">
           <ShimmerBox className="h-9 w-24 rounded-xl" />
           <ShimmerBox className="h-9 w-24 rounded-xl" />
@@ -158,8 +158,7 @@ export function StoreCatalogSkeleton({
 }) {
   const content = (
     <div className="space-y-8">
-      {/* Hero Spotlight Skeleton */}
-      <section className="rounded-3xl border border-white/10 bg-gradient-to-br from-[#0E1726] via-[#0B1220] to-[#081519] p-6 sm:p-8 lg:p-10">
+      <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-xs sm:p-8 lg:p-10 dark:border-white/10 dark:bg-[#111827]">
         <div className="grid gap-8 lg:grid-cols-12 lg:items-center">
           <div className="lg:col-span-7 space-y-5">
             <div className="flex gap-2">
@@ -178,13 +177,13 @@ export function StoreCatalogSkeleton({
               <ShimmerBox className="h-4 w-4/5 rounded-lg" />
             </div>
             <div className="flex gap-3 pt-1">
-              <ShimmerBox className="h-11 w-36 rounded-2xl" />
-              <ShimmerBox className="h-11 w-36 rounded-2xl" />
+              <ShimmerBox className="h-11 w-36 rounded-xl" />
+              <ShimmerBox className="h-11 w-36 rounded-xl" />
             </div>
           </div>
 
           <div className="lg:col-span-5 space-y-3">
-            <div className="rounded-2xl border border-white/10 bg-black/30 p-4 space-y-3">
+            <div className="space-y-3 rounded-2xl border border-slate-200 bg-slate-50 p-4 dark:border-white/10 dark:bg-white/[0.03]">
               <ShimmerBox className="h-4 w-36 rounded-lg" />
               {[0, 1, 2].map((idx) => (
                 <div key={idx} className="flex items-center gap-3 p-1.5">
@@ -200,20 +199,18 @@ export function StoreCatalogSkeleton({
         </div>
       </section>
 
-      {/* Toolbar Skeleton */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap gap-2">
           {[0, 1, 2, 3, 4].map((i) => (
-            <ShimmerBox key={i} className="h-9 w-24 rounded-2xl" />
+            <ShimmerBox key={i} className="h-9 w-24 rounded-xl" />
           ))}
         </div>
         <div className="flex gap-2">
-          <ShimmerBox className="h-9 w-44 rounded-2xl" />
-          <ShimmerBox className="h-9 w-28 rounded-2xl" />
+          <ShimmerBox className="h-9 w-44 rounded-xl" />
+          <ShimmerBox className="h-9 w-28 rounded-xl" />
         </div>
       </div>
 
-      {/* App Cards Grid Skeleton */}
       <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
         {Array.from({ length: cardCount }).map((_, i) => (
           <AppCardSkeleton key={i} />
@@ -225,7 +222,7 @@ export function StoreCatalogSkeleton({
   if (embedded) return content;
 
   return (
-    <div className="min-h-screen bg-[#070B12] text-slate-100">
+    <div className="min-h-screen bg-slate-50 text-slate-900 dark:bg-[#0B0F17] dark:text-slate-100">
       <NavbarSkeleton />
       <main className="mx-auto max-w-7xl px-4 pt-6 pb-16 sm:px-6 lg:px-8">
         {content}
@@ -263,7 +260,7 @@ export function AppDetailSkeleton({
             </div>
           </div>
 
-          <div className="grid grid-cols-3 gap-3 rounded-2xl border border-white/10 bg-[#0D131F] p-4">
+          <div className="grid grid-cols-3 gap-3 rounded-2xl border border-slate-200 bg-white p-4 dark:border-white/10 dark:bg-[#111827]">
             {[0, 1, 2].map((i) => (
               <div key={i} className="space-y-2">
                 <ShimmerBox className="h-5 w-16 rounded-lg" />
@@ -272,7 +269,7 @@ export function AppDetailSkeleton({
             ))}
           </div>
 
-          <div className="rounded-3xl border border-white/10 bg-[#0D131F] p-6 space-y-3">
+          <div className="space-y-3 rounded-2xl border border-slate-200 bg-white p-6 dark:border-white/10 dark:bg-[#111827]">
             <ShimmerBox className="h-5 w-36 rounded-lg" />
             <ShimmerBox className="h-3.5 w-full rounded-lg" />
             <ShimmerBox className="h-3.5 w-11/12 rounded-lg" />
@@ -280,24 +277,18 @@ export function AppDetailSkeleton({
           </div>
 
           <div className="grid gap-4 sm:grid-cols-2">
-            <ShimmerBox className="h-56 w-full rounded-3xl" />
-            <ShimmerBox className="h-56 w-full rounded-3xl" />
+            <ShimmerBox className="h-56 w-full rounded-2xl" />
+            <ShimmerBox className="h-56 w-full rounded-2xl" />
           </div>
         </div>
 
         <div className="lg:col-span-5 space-y-6">
-          <div className="rounded-3xl border border-white/15 bg-[#0D131F] p-6 space-y-4">
+          <div className="space-y-4 rounded-2xl border border-slate-200 bg-white p-6 dark:border-white/10 dark:bg-[#111827]">
             <ShimmerBox className="h-5 w-48 rounded-lg" />
             <ShimmerBox className="h-3.5 w-64 rounded-lg" />
             <ShimmerBox className="h-16 w-full rounded-2xl" />
             <ShimmerBox className="h-16 w-full rounded-2xl" />
             <ShimmerBox className="h-12 w-full rounded-2xl" />
-          </div>
-
-          <div className="rounded-3xl border border-white/10 bg-[#0D131F] p-6 space-y-3">
-            <ShimmerBox className="h-5 w-40 rounded-lg" />
-            <ShimmerBox className="h-4 w-full rounded-lg" />
-            <ShimmerBox className="h-4 w-5/6 rounded-lg" />
           </div>
         </div>
       </div>
@@ -313,7 +304,7 @@ export function AppDetailSkeleton({
   }
 
   return (
-    <div className="min-h-screen bg-[#070B12] text-slate-100">
+    <div className="min-h-screen bg-slate-50 text-slate-900 dark:bg-[#0B0F17] dark:text-slate-100">
       <NavbarSkeleton />
       <main className="mx-auto max-w-7xl px-4 pt-6 pb-16 sm:px-6 lg:px-8">
         {body}
@@ -329,7 +320,7 @@ export function AdminDashboardSkeleton({
 }) {
   const body = (
     <div className="space-y-6">
-      <div className="rounded-3xl border border-white/10 bg-[#0D131F] p-6 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+      <div className="flex flex-col gap-4 rounded-2xl border border-slate-200 bg-white p-6 sm:flex-row sm:items-center sm:justify-between dark:border-white/10 dark:bg-[#111827]">
         <div className="space-y-2.5">
           <ShimmerBox className="h-6 w-44 rounded-full" />
           <ShimmerBox className="h-7 w-64 rounded-xl" />
@@ -344,7 +335,7 @@ export function AdminDashboardSkeleton({
 
       <div className="flex gap-2 overflow-hidden">
         {[0, 1, 2, 3, 4].map((i) => (
-          <ShimmerBox key={i} className="h-10 w-28 shrink-0 rounded-2xl" />
+          <ShimmerBox key={i} className="h-10 w-28 shrink-0 rounded-xl" />
         ))}
       </div>
 
@@ -352,7 +343,7 @@ export function AdminDashboardSkeleton({
         {[0, 1, 2, 3].map((i) => (
           <div
             key={i}
-            className="rounded-2xl border border-white/10 bg-[#0D131F] p-5 space-y-3"
+            className="space-y-3 rounded-2xl border border-slate-200 bg-white p-5 dark:border-white/10 dark:bg-[#111827]"
           >
             <ShimmerBox className="h-3.5 w-24 rounded-lg" />
             <ShimmerBox className="h-8 w-20 rounded-xl" />
@@ -378,7 +369,7 @@ export function AdminDashboardSkeleton({
   }
 
   return (
-    <div className="min-h-screen bg-[#070B12] text-slate-100">
+    <div className="min-h-screen bg-slate-50 text-slate-900 dark:bg-[#0B0F17] dark:text-slate-100">
       <NavbarSkeleton />
       <main className="mx-auto max-w-7xl px-4 pt-6 pb-16 sm:px-6 lg:px-8">
         {body}

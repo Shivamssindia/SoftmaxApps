@@ -32,6 +32,20 @@ import {
 } from "@/lib/store-service";
 import type { AppListing, PlatformType, StoreUserProfile } from "@/types/store";
 
+export interface GisTokenResponse {
+  access_token?: string;
+  expires_in?: number;
+  error?: string;
+  error_description?: string;
+}
+
+export interface GisTokenClient {
+  requestAccessToken: (overrideConfig?: {
+    prompt?: string;
+    hint?: string;
+  }) => void;
+}
+
 declare global {
   interface Window {
     google?: {
@@ -50,10 +64,21 @@ declare global {
             momentListener?: (notification: {
               isNotDisplayed: () => boolean;
               isSkippedMoment: () => boolean;
+              isDismissedMoment?: () => boolean;
             }) => void
           ) => void;
           disableAutoSelect: () => void;
           cancel: () => void;
+        };
+        oauth2?: {
+          initTokenClient: (config: {
+            client_id: string;
+            scope: string;
+            hint?: string;
+            prompt?: string;
+            callback: (response: GisTokenResponse) => void;
+            error_callback?: (error: { type?: string; message?: string }) => void;
+          }) => GisTokenClient;
         };
       };
     };
@@ -68,7 +93,7 @@ interface AuthContextValue {
   setAuthModalOpen: (open: boolean) => void;
   authError: string | null;
   clearAuthError: () => void;
-  signInWithGoogle: () => Promise<void>;
+  signInWithGoogle: (forceAccountSelect?: boolean) => Promise<void>;
   triggerOneTap: () => void;
   signOut: () => Promise<void>;
   savedAppIds: string[];
@@ -84,6 +109,8 @@ interface AuthContextValue {
 const AuthContext = createContext<AuthContextValue | null>(null);
 
 const LOCAL_SAVED_KEY = "softmax_store_saved_apps";
+const ONETAP_COOLDOWN_KEY = "softmax_onetap_dismissed_at";
+const ONETAP_COOLDOWN_MS = 24 * 60 * 60 * 1000;
 const EMPTY_SAVED_IDS: string[] = [];
 const savedListeners = new Set<() => void>();
 let cachedSavedRaw: string | null = null;
@@ -122,6 +149,24 @@ function getSavedAppsSnapshot(): string[] {
 
 function getSavedAppsServerSnapshot(): string[] {
   return EMPTY_SAVED_IDS;
+}
+
+function isOneTapOnCooldown(): boolean {
+  try {
+    const raw = window.localStorage.getItem(ONETAP_COOLDOWN_KEY);
+    if (!raw) return false;
+    return Date.now() - Number(raw) < ONETAP_COOLDOWN_MS;
+  } catch {
+    return false;
+  }
+}
+
+function recordOneTapCooldown() {
+  try {
+    window.localStorage.setItem(ONETAP_COOLDOWN_KEY, String(Date.now()));
+  } catch {
+    // Ignore
+  }
 }
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
@@ -187,20 +232,29 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       if (!window.google?.accounts?.id) return;
       if (!googleOneTapClientId || !isCloudConfigured()) return;
       if (user) return;
-      if (!forcePrompt && oneTapPromptedRef.current) return;
+      if (!forcePrompt && (oneTapPromptedRef.current || isOneTapOnCooldown())) {
+        return;
+      }
 
       oneTapPromptedRef.current = true;
       try {
         window.google.accounts.id.initialize({
           client_id: googleOneTapClientId,
           callback: handleOneTapCredential,
-          auto_select: false,
+          auto_select: true,
           cancel_on_tap_outside: true,
           context: "signin",
           itp_support: true,
           use_fedcm_for_prompt: true,
         });
-        window.google.accounts.id.prompt();
+        window.google.accounts.id.prompt((notification) => {
+          if (
+            notification.isSkippedMoment() ||
+            notification.isDismissedMoment?.()
+          ) {
+            recordOneTapCooldown();
+          }
+        });
       } catch {
         // Silent fallback if browser suppresses One Tap
       }
@@ -214,31 +268,37 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   }, [gsiReady, loading, user, initializeAndPromptOneTap]);
 
-  const signInWithGoogle = useCallback(async () => {
-    setAuthError(null);
-    const auth = getStoreAuth();
-    if (!auth) {
-      setAuthError(
-        "Google sign-in is not active on this preview instance yet. Configure your store credentials to enable live sign-in."
-      );
-      return;
-    }
+  const signInWithGoogle = useCallback(
+    async (forceAccountSelect = false) => {
+      setAuthError(null);
+      const auth = getStoreAuth();
+      if (!auth) {
+        setAuthError(
+          "Sign-in is not configured on this instance yet. Please contact support."
+        );
+        return;
+      }
 
-    try {
-      const provider = createGoogleProvider();
-      const result = await signInWithPopup(auth, provider);
-      const synced = await syncUserProfile(result.user);
-      setProfile(synced);
-      setAuthModalOpen(false);
-    } catch (err) {
-      setAuthError(formatAuthError(err));
-    }
-  }, []);
+      try {
+        const provider = createGoogleProvider({
+          forceAccountSelect,
+          loginHint: !forceAccountSelect ? auth.currentUser?.email : null,
+        });
+        const result = await signInWithPopup(auth, provider);
+        const synced = await syncUserProfile(result.user);
+        setProfile(synced);
+        setAuthModalOpen(false);
+      } catch (err) {
+        setAuthError(formatAuthError(err));
+      }
+    },
+    []
+  );
 
   const triggerOneTap = useCallback(() => {
     setAuthError(null);
     if (!googleOneTapClientId || !isCloudConfigured()) {
-      void signInWithGoogle();
+      void signInWithGoogle(false);
       return;
     }
     initializeAndPromptOneTap(true);
@@ -251,6 +311,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
     try {
       window.google?.accounts?.id?.disableAutoSelect();
+      window.localStorage.removeItem("softmax_storage_oauth_token");
+      window.localStorage.removeItem("softmax_storage_oauth_token_exp");
+      window.localStorage.removeItem("softmax_storage_oauth_uid");
     } catch {
       // Ignore
     }
@@ -305,10 +368,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             platform,
             version,
             downloadedAt: new Date().toISOString(),
+            action: "downloaded",
           };
+          const dedupedPrev = prev.recentDownloads.filter(
+            (item) => item.appId !== app.id
+          );
           return {
             ...prev,
-            recentDownloads: [nextEntry, ...prev.recentDownloads].slice(0, 15),
+            recentDownloads: [nextEntry, ...dedupedPrev].slice(0, 15),
           };
         });
       }

@@ -35,7 +35,7 @@ export async function GET(request: NextRequest) {
 
   if (!VALID_ID.test(fileId)) {
     return NextResponse.json(
-      { error: "Invalid Google Drive file ID." },
+      { error: "Invalid image reference." },
       { status: 400 }
     );
   }
@@ -80,8 +80,7 @@ export async function GET(request: NextRequest) {
 
   return NextResponse.json(
     {
-      error:
-        'Could not load image from Google Drive. Ensure the file is shared as "Anyone with the link".',
+      error: "Image could not be loaded right now.",
     },
     { status: 404 }
   );

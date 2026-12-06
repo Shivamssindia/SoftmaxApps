@@ -172,14 +172,18 @@ export async function recordAppDownload(
         platform,
         version,
         downloadedAt: now,
+        action: "downloaded",
       };
 
       if (userSnap.exists()) {
-        const prev = Array.isArray(userSnap.data().recentDownloads)
+        const rawPrev = Array.isArray(userSnap.data().recentDownloads)
           ? userSnap.data().recentDownloads
           : [];
+        const dedupedPrev = rawPrev.filter(
+          (item: { appId?: string }) => item?.appId !== app.id
+        );
         await updateDoc(userRef, {
-          recentDownloads: [entry, ...prev].slice(0, 15),
+          recentDownloads: [entry, ...dedupedPrev].slice(0, 15),
           installedAppIds: arrayUnion(app.id),
         });
       }
